@@ -1,15 +1,19 @@
 package ru.yandexpraktikum.cardsanimation.compose
 
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import ru.yandexpraktikum.cardsanimation.model.CardData
+import kotlin.math.abs
 
 /**
  * Метод для вычисления поворота карты в конкретной позиции
@@ -30,29 +34,95 @@ fun calculateCardRotation(
     }
 }
 
+data class CardSwapAnimationState(
+    val isAnimating: Boolean = false,
+    val animationStep: Int = 0
+)
+
 @Composable
 fun AnimatedCardStack(cards: List<CardData>) {
     val cardCount = cards.size
+    val threshold = 100f
     var isRotated by remember { mutableStateOf(false) }
 
-    // TODO: [Задание 2] Добавьте обработку жестов
-    // Подсказка: Используйте Modifier.pointerInput() с методом detectDragGestures()
+    var currentCards by remember { mutableStateOf(cards) }
+
+    var verticalDragOffset by remember { mutableFloatStateOf(0f) }
+    var horizontalDragOffset by remember { mutableFloatStateOf(0f) }
+
+    var animationState by remember { mutableStateOf(CardSwapAnimationState()) }
 
     Box(
-        modifier = Modifier,
+        modifier = Modifier
+            .pointerInput(Unit) {
+                detectDragGestures (
+                    onDragStart = {
+                        verticalDragOffset = 0f
+                        horizontalDragOffset = 0f
+                    },
+                    onDragEnd = {
+                        if (!animationState.isAnimating) {
+                            handleDragEnd(
+                                verticalDragOffset,
+                                horizontalDragOffset,
+                                threshold,
+                                { swipeUp ->
+                                    isRotated = swipeUp
+                                },
+                                {
+                                    animationState = animationState.copy(isAnimating = true, animationStep = 1)
+                                }
+                            )
+                        }
+                    }
+                ) { _, dragAmount ->
+                    verticalDragOffset += dragAmount.y
+                    horizontalDragOffset += dragAmount.x
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
-        cards.forEachIndexed { i, cardData ->
+        currentCards.forEachIndexed { i, cardData ->
             key(cardData.imageResId) {
                 val targetRotation = calculateCardRotation(i, cardCount, isRotated)
 
                 AnimatedCard(
                     cardIndex = i,
                     targetRotation = targetRotation,
-                    cardData = cardData
-                    // TODO: [Задание 5] Здесь добавьте параметры анимации карты
+                    cardData = cardData,
+                    animationState = animationState,
+                    onAnimationStepComplete = { step ->
+                        if (step == 3){
+                            currentCards = reorderCards(currentCards)
+                            animationState =
+                                animationState.copy(isAnimating = false, animationStep = 0)
+                        } else {
+                            animationState =
+                                animationState.copy(isAnimating = true, animationStep = step)
+                        }
+                    }
                 )
             }
+        }
+    }
+}
+
+private fun handleDragEnd(
+    verticalDragOffset: Float,
+    horizontalDragOffset: Float,
+    threshold: Float,
+    onVerticalSwipe: (swipeUp: Boolean) -> Unit,
+    onHorizontalSwipe: () -> Unit
+){
+    if (abs(verticalDragOffset) > abs(horizontalDragOffset)){
+        if (verticalDragOffset < -threshold){
+            onVerticalSwipe(true)
+        } else if (verticalDragOffset > threshold){
+            onVerticalSwipe(false)
+        }
+    } else {
+        if (horizontalDragOffset < -threshold || horizontalDragOffset > threshold){
+            onHorizontalSwipe()
         }
     }
 }
